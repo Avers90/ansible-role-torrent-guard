@@ -43,6 +43,31 @@ common ports.
 In `block` mode a hit also sets a connmark and drops the packet; later packets of
 the marked flow are dropped too. The peer's other traffic is not affected.
 
+**Traffic estimates** — reserve connmark bit `0x40000000` in monitor mode for
+BitTorrent handshake and uTP SYN flows. IPv4 conntrack original/reply byte deltas
+give upload/download per peer, including headers and retries. The local snapshot
+stores hashed flow identities and counters. Losing it recounts live flows;
+flows that expire between samples can be missed. Tracker and DHT hits alone
+do not mark a flow. Streaming and saving a file cannot be distinguished.
+
+## Optional complaint lookup
+
+Set `torrent_guard_infohash_key` via vault to a dedicated random 32-byte key
+encoded as 64 hex characters. Requires HTTPS push and the same key on the
+receiver and admin service. Empty by default. Removing the key and reapplying
+stops capture and removes the key and queue. Rotation breaks historical lookup.
+
+`torrent-guard-capture.service` pipes inbound raw IPv4 packets from tcpdump
+to memory. It recognizes cleartext TCP and extension-free uTP handshakes,
+DHT get_peers / announce_peer and HTTP GET / UDP tracker announces. No TCP
+reassembly, fragments, encrypted metadata, or destination ports 53 and 443.
+No tracker requests or payload files are produced. Each optional `observations`
+row is `[pubkey, kind, HMAC-SHA256 hex over 20 raw bytes, Unix seconds]`.
+Only the last occurrence per peer, type and digest survives a reporting window.
+The queue holds up to 2,000 records for seven days; overflow or service restarts
+can lose events. A large report can defer observations until a later push.
+Peer byte totals cannot be attributed to an individual swarm.
+
 ## How it runs
 
 | Unit | When | What |
@@ -105,7 +130,8 @@ Every run writes one line to journald and `/var/log/torrent-guard/torrent-guard.
   "entries": [
     {"pubkey": "Ab3k...=", "first_seen": 1795687500, "last_seen": 1795690500, "samples": 11,
      "hits": {"dht": 412, "trk": 3}, "max_flows": 950, "max_dsts": 610, "max_udp_hi": 870,
-     "max_fan_hosts": 480, "max_fan_ports": 455}
+     "max_fan_hosts": 480, "max_fan_ports": 455,
+     "fan_pairs": [[480, 420], [450, 455]], "down_bytes": 0, "up_bytes": 0}
   ]
 }
 ```
@@ -113,6 +139,8 @@ Every run writes one line to journald and `/var/log/torrent-guard/torrent-guard.
 Times are unix seconds (UTC). One entry per peer active since the last successful
 push (`hits` is empty for clean peers — their `max_*` values help pick thresholds).
 An empty `entries` list is still sent as a heartbeat. Any 2xx clears the buffer.
+`fan_pairs` retains up to 32 simultaneous host/port counts, omitting dominated
+pairs. At the 2 MiB request limit the sender retains one pair per peer.
 
 ## Example Playbook
 

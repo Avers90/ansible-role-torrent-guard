@@ -1,0 +1,24 @@
+# {{ ansible_managed }}
+[Unit]
+Description=torrent-guard: passive InfoHash matching
+After=network-online.target
+
+[Service]
+EnvironmentFile={{ torrent_guard_env_file }}
+ExecStart=/usr/bin/python3 {{ torrent_guard_script }} capture
+Restart=always
+RestartSec=30
+Nice=19
+CPUQuota={{ torrent_guard_cpu_quota }}
+MemoryMax={{ torrent_guard_memory_max }}
+UMask=0077
+LimitCORE=0
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths={{ torrent_guard_state_dir }}
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW
+
+[Install]
+WantedBy=multi-user.target

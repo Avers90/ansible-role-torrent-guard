@@ -8,6 +8,7 @@
   ansible.builtin.assert:
     that:
       - torrent_guard_mode in ['monitor', 'block']
+      - torrent_guard_infohash_key == '' or (torrent_guard_infohash_key is match('^[a-fA-F0-9]{64}$') and torrent_guard_push_url | length > 0)
       - torrent_guard_wg_cli in ['awg', 'wg']
       - torrent_guard_push_url | length == 0 or torrent_guard_push_token | length > 0
       - torrent_guard_push_url | length == 0 or torrent_guard_push_url is match('https://')
@@ -67,6 +68,7 @@
     group: root
     mode: "0755"
   notify: Apply torrent-guard rules
+  register: tg_script
 
 - name: torrent-guard | Deploy environment file
   ansible.builtin.template:
@@ -77,6 +79,24 @@
     mode: "0600"
   no_log: true
   notify: Apply torrent-guard rules
+  register: tg_env
+
+- name: torrent-guard | Install capture tool when enabled
+  ansible.builtin.apt:
+    name: tcpdump
+    state: present
+  when: torrent_guard_infohash_key | length > 0
+
+- name: torrent-guard | Install dedicated HMAC key
+  ansible.builtin.copy:
+    dest: "{{ torrent_guard_state_dir }}/infohash.key"
+    content: "{{ torrent_guard_infohash_key }}"
+    mode: "0600"
+    owner: root
+    group: root
+  register: tg_key
+  no_log: true
+  when: torrent_guard_infohash_key | length > 0
 
 - name: torrent-guard | Deploy systemd units
   ansible.builtin.template:
@@ -89,10 +109,29 @@
     - torrent-guard@.service
     - torrent-guard-collect.timer
     - torrent-guard-push.timer
+    - torrent-guard-capture.service
   notify: Reload systemd
+  register: tg_units
 
 - name: torrent-guard | Flush handlers
   ansible.builtin.meta: flush_handlers
+
+- name: torrent-guard | Manage passive capture
+  ansible.builtin.systemd:
+    name: torrent-guard-capture.service
+    enabled: "{{ torrent_guard_infohash_key | length > 0 }}"
+    state: "{{ 'stopped' if not torrent_guard_infohash_key else ('restarted' if tg_key.changed or tg_units.changed or tg_env.changed or tg_script.changed else 'started') }}"
+  ignore_errors: "{{ ansible_check_mode }}"
+
+- name: torrent-guard | Remove capture state when disabled
+  ansible.builtin.file:
+    path: "{{ torrent_guard_state_dir }}/{{ item }}"
+    state: absent
+  loop:
+    - infohash.key
+    - observations.json
+    - observations.json.tmp
+  when: torrent_guard_infohash_key | length == 0
 
 - name: torrent-guard | Enable collect timer
   ansible.builtin.systemd:

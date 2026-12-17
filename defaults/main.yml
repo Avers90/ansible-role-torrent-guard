@@ -25,6 +25,7 @@ torrent_guard_collect_interval: 5min
 
 ## Push target. Empty URL = collect only, push timer is not installed.
 torrent_guard_push_url: ""
+torrent_guard_infohash_key: ""
 ## Bearer token for the push endpoint (keep it in vault). Required with push_url.
 torrent_guard_push_token: ""
 ## Push schedule (systemd OnCalendar) and jitter so hosts do not push at once
